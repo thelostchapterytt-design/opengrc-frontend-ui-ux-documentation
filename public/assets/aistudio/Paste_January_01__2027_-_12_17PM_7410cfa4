@@ -1,0 +1,366 @@
+openGRC – Frontend Architecture v2.4.2
+Document Type: Frontend Architecture Design
+Version: 2.4.2
+Last Updated: 23 December 2026
+Project: openGRC
+Frontend: Django 5.2, Django Templates, HTMX, Bootstrap 5 (No JS build step)
+Architecture: Django End-to-End (URLs, Views, Templates, Forms, Models, HTMX Partials)
+Database: PostgreSQL with pgvector
+Background Tasks: django-q2
+1. Purpose and Scope
+This document defines the frontend architecture of openGRC using an end-to-end Django 5.2 architecture with Django URLs, Views, Templates, Forms, HTMX partials, and Bootstrap 5 without a JavaScript build step (with PostgreSQL with pgvector persistence and django-q2 background tasks owned by the backend). It covers URL organization, views, templates, partial templates, navigation, reusable template partials, role-based access rules, functional workflows, AI screens, and pytest verification. The application uses no outside services and no real data (synthetic demo data and a local test inbox only).
+The frontend provides a clean, desktop-first interface supporting the complete audit management lifecycle using server-rendered Django pages and progressive HTMX partial updates.
+Frontend Responsibilities
+●	Build Django Templates, HTMX interactions, Bootstrap 5 UI, form presentation, validation feedback, and reusable partial templates.
+●	Implement consistent navigation, global search, and desktop-first Bootstrap 5 layouts.
+●	Handle form presentation, row-level Excel import validation feedback, CSV Data Checks UI (upload, column mapping, loading states, flagged-row display, sample-promotion UI, and CSV export interaction), and Word/Excel export buttons and file downloads.
+●	Display validation errors, loading states, empty states, and Not Found (404) responses for inaccessible cross-organization records.
+●	Provide AI review interfaces (Accept, Edit, Discard) rendered strictly as plain text.
+●	Implement role-aware navigation and UI visibility strictly as a presentation convenience (never as a security boundary).
+●	Contribute to pytest verification of required role-based permissions and organization-level data isolation; per-view test coverage and cross-role smoke tests are recommended practices.
+
+Out of Scope and Authorization Boundary: Django models, database schema design, database migrations, PostgreSQL with pgvector persistence, django-q2 background task execution, core domain business logic, executing the six CSV Data Checks rules, generating Word/Excel export files, file/malware scanning, and server-side AI orchestration are owned by the backend and out of scope for the frontend UI layer. Harshal owns role-aware navigation and UI visibility, which is strictly a presentation convenience and never a security control. Ravi owns server-side authorization checks under KAN-63 (role restrictions, blocking Business Users outside /my-actions/ on direct URL access, Auditor-only Action Checker checks, organization isolation, and cross-organization HTTP 404 behavior).
+
+2. Technology Stack
+The frontend uses server-rendered Django 5.2, Django Templates, HTMX, and Bootstrap 5 with zero JavaScript build tooling (no Node bundler, transpiler, or SPA framework):
+Technology	Purpose
+Django 5.2 (Views & URLs)	Server-side request routing, session handling, form processing, and template rendering
+Django Templates	Server-rendered HTML pages, template inheritance, and reusable partial templates
+HTMX	Progressive partial HTML updates, inline actions, and dynamic filtering without a JS build step
+Bootstrap 5	Layout grid, tables, forms, modals, and UI styling
+HTML5 & CSS3	Semantic page markup and minimal custom stylesheets
+Vanilla JavaScript	Minimal browser helpers only where HTML/HTMX alone is insufficient (no build step)
+Django Forms & Presentation	Form presentation, inline validation feedback, and Excel/CSV upload UI (frontend-owned)
+Django Models & Migrations	Domain data models, database schema, migrations, PostgreSQL with pgvector persistence, and core business logic (backend-owned)
+PostgreSQL with pgvector	Application database with vector similarity support (backend-owned persistence)
+django-q2	Background task processing for queued and asynchronous jobs (backend-owned)
+pytest	Required verification of role-based permissions and organization isolation; per-view coverage and role-based smoke testing are recommended practices.
+
+No JavaScript Build Step Policy: Prefer Bootstrap 5 components, HTMX attributes, and simple static CSS. No Webpack, Vite, Node.js build pipeline, or separate SPA client is used. Additional frontend libraries will only be introduced if strictly necessary and approved.
+
+3. Application Architecture
+The application follows a modular, server-rendered Django end-to-end architecture organized around URLs, views, forms, models, templates, and HTMX partials:
+Layer	Responsibility
+Django URLs (urls.py)	Declarative URL routing for full-page views and HTMX partial endpoints
+Django Views (views.py)	Request parsing, session/role enforcement, form and model orchestration, and HTML/HTMX partial rendering
+Django Forms & Validation UI	Form presentation, inline validation feedback, and Excel/CSV upload UI rendering
+Django Models (models.py — Backend)	Backend-owned domain entities, database schema, migrations, PostgreSQL with pgvector persistence, core business logic, organization scoping, soft-delete recovery, and audit history records
+Base & Page Templates	Frontend-owned reusable base layouts, Bootstrap 5 UI, and module-specific full HTML templates
+HTMX Partial Templates	Frontend-owned HTML fragments returned for table refreshes, modal forms, status changes, and AI panels
+Static Assets	Plain CSS, Bootstrap 5 assets, icons, and minimal unbundled JavaScript
+
+HTMX handles dynamic browser interactions—such as global search results, status transitions, sample grid edits, evidence checking progress, and AI draft panels—by requesting HTML partials directly from Django views without a separate REST API client, SPA framework, or frontend build step.
+4. Application Layout
+The application uses two primary server-rendered Django base layouts.
+4.1 Authentication Layout
+Used for unauthenticated entry views:
+●	Sign In
+●	Invite Acceptance
+
+Admins generate invitations inside User Management and the invitation link is displayed directly on screen. Email notifications (invitations and reminders) are delivered only to a local test inbox—no production email delivery is configured.
+4.2 Main Application Layout
+Used after successful authentication:
+●	Sidebar navigation filtered by role
+●	Top header with one global search box across all records and user profile menu
+●	Breadcrumb navigation
+●	Main content area
+●	Flash messages and inline HTMX notification banners
+
+Navigation items and visible action controls depend on the signed-in user role. Business Users are restricted strictly to the My Actions page—both in navigation visibility and on direct URL access to any other route.
+5. Django URL Patterns and Page Organization
+Pages map to Django URL patterns and views organized by audit workflow and administration modules:
+URL Pattern	Django View / Purpose
+/login/	User sign-in (5 failed attempts in 15 minutes triggers a 15-minute lockout)
+/logout/	User sign-out (clears server-side Django session and redirects to /login/)
+/invite/accept/<token>/	Accept on-screen invitation link
+/search/	Global search results across all records
+/dashboard/	Organization and project dashboard widgets
+/my-work/	Assigned tests, reviews waiting for the user, and open review notes on their tests
+/my-actions/	Business user's assigned actions (sole Business User view)
+/projects/	Project listing and filtering
+/projects/new/	Create a project from a project type
+/projects/<int:id>/	Project overview, status transitions, closure validation, and manager reopening
+/projects/<int:id>/planning/	Objectives, risks, controls, and Excel import
+/projects/<int:id>/matrix/	Risk Control Matrix (risks as rows, controls as columns, and Excel export)
+/projects/<int:id>/testing/	Control testing and bulk test creation for key controls
+/projects/<int:id>/testing/<int:test_id>/	Individual control test, samples grid, evidence preview, review notes, and sign-offs
+/data-checks/	CSV upload, column mapping, six automated CSV data checks, flagged rows, sample promotion, and CSV export
+/issues/	Organization-wide issues view
+/projects/<int:id>/issues/	Project issues list
+/projects/<int:id>/issues/<int:issue_id>/	Issue details, actions, and Auditor-only Action Checker
+/projects/<int:id>/reports/	Project reports (full Word report export & Excel issues/actions export)
+/admin/users/	User management, invite link generation, and activation (conflicts with Django built-in /admin/ — coordinate final route with Ravi per KAN-66)
+/admin/project-types/	Project type management (conflicts with Django built-in /admin/ — coordinate final route with Ravi per KAN-66)
+/admin/project-types/new/	Create a project type (pending /admin/ namespace resolution with Ravi per KAN-66)
+/admin/project-types/<int:id>/	Edit and preview a project type (pending /admin/ namespace resolution with Ravi per KAN-66)
+/admin/restore/	Admin restore view for soft-deleted records (confirm final namespace with Ravi per KAN-66)
+/history/	Organization-level change history
+/ai/runs/	AI Run Log screen (Viewers: read-only, assigned projects, who ran what only)
+
+Django /admin/ URL Namespace Conflict (KAN-66): The routes /admin/users/, /admin/project-types/, /admin/project-types/new/, /admin/project-types/<int:id>/, and /admin/restore/ conflict with Django’s built-in /admin/ site namespace. Final route names are NOT yet decided and remain pending confirmation with Ravi per KAN-66 before implementation. Candidate alternatives such as /manage/users/ and /manage/project-types/ are proposed alternatives pending team confirmation only. Final URL decisions will be updated after Ravi confirms the routing structure.
+
+Cross-Organization Access Behavior: When an authenticated user attempts to open a record belonging to another organization, the view must return Not Found (HTTP 404) rather than Forbidden (HTTP 403) so record existence across organizations is never disclosed.
+
+5.1 History and Record Tabs
+Change history is accessible both organization-wide and directly inside every record.
+●	Organization-level history (/history/): Project History, Organization History, and AI Run Log.
+●	Per-record History tab: Every record (projects, objectives, risks, controls, tests, issues, actions, and project types) includes a History tab displaying chronological field changes, status reasons, and restore events.
+
+6. Main Application Modules
+Core functional modules combine previously approved audit workflows with updated mentor requirements.
+6.1 Authentication, Invitations and Admin
+●	Sign-in form with server-side session handling.
+●	Account lockout after 5 failed sign-in attempts within 15 minutes, followed by a 15-minute account lockout with clear lockout feedback.
+●	Admin user invitation workflow that generates and displays the invitation link directly on screen.
+●	Email notifications for invitations and reminders are sent only to a local test inbox (no production email delivery), while the on-screen invitation link workflow is preserved via Invite Acceptance.
+●	User activation, deactivation, and organization role assignment.
+●	Admin capability to restore deleted records from the Admin restore view or record archive.
+
+6.2 Dashboard and Global Search
+●	Organization dashboard widgets summarizing open issues by severity and project, overdue actions, and control testing progress per project, alongside project-level status, risk distribution by rating, uncovered risks, and unmapped controls.
+●	My Work view for auditors and managers displaying assigned tests, reviews waiting for the user, and open review notes on their tests; My Actions view for business users.
+●	One global search box in the main header searching across all accessible records (projects, risks, controls, tests, issues, and actions).
+
+6.3 Projects and Audit Workflow
+●	Project listing, search, project creation from project types, team assignment, and project overview.
+●	Forward project status transitions advance strictly one step at a time; moving status backward requires entering a mandatory written reason.
+●	Closure restrictions: a project cannot be closed while any unreviewed control tests or draft issues remain.
+●	Closed-project read-only behavior: once closed, the project and its audit records become read-only.
+●	Manager reopening: a Project Manager may reopen a closed project only by providing a mandatory written reason.
+●	Changing sample size or due date after publishing requires entering a mandatory written reason.
+●	Bulk action to create control tests for all key controls at once.
+●	Default sample size automatically populated from each control’s configured frequency.
+●	Per-record History tab available on the project and all child audit records.
+
+6.4 Project Types
+The following capabilities represent required Project Types functionality for the target architecture (not confirmation that every item is already implemented):
+●	Create, edit, and archive project types.
+●	Configure labels and terminology.
+●	Configure impact rating scale and likelihood rating scale used during planning and in the Risk Control Matrix.
+●	Configure testing rounds.
+●	Configure custom fields.
+●	Configure issue severity labels.
+●	Configured project-type labels, terminology, rating scales, and severity values are applied consistently across relevant application screens, Word/Excel/CSV exports, and AI prompts.
+●	Preview project type configuration before publishing to projects.
+
+Implementation Status (Verification Required): The latest repository update indicates that project types are currently loaded through environment variables. Whether a complete create/edit/archive management workflow already exists has not yet been verified. Existing implementation details and any remaining frontend/backend work must be verified against the repository before development begins.
+
+6.5 Planning, Risk Control Matrix and Excel Import
+●	Manage objectives, risks, controls, impact/likelihood ratings (using the project type’s configured rating scales), and risk-control links.
+●	Risk Control Matrix displaying risks as rows and controls as columns using the project type’s configured impact and likelihood rating scales, with Excel (.xlsx) export of the Risk Control Matrix.
+●	Downloadable Excel import template for bulk planning/matrix data entry.
+●	Row-by-row validation error display identifying exact row numbers and column issues.
+●	All-or-nothing import rule: no records are saved unless every row in the uploaded workbook is valid.
+
+6.6 Control Testing and Data Checks
+●	Create tests individually or in bulk for all key controls at once, with default sample size derived from control frequency.
+●	Samples grid for recording per-sample attribute outcomes; changing sample size or due date post-publish requires a written reason.
+●	Evidence upload and inline preview: permits only PDF, TXT, EML, CSV, XLSX, PNG, and JPG files up to a 10 MB maximum, enforces content-based file-type validation, and extracts text only from PDF, TXT, EML, and CSV files (no OCR or image reading).
+●	Review notes and preparer/reviewer sign-off tracking: reviewers cannot sign off while any review note remains open, and any edit to a test after sign-off clears both preparer and reviewer sign-offs.
+●	Test conclusion rule: selecting an Effective conclusion when exceptions exist requires a mandatory written justification.
+●	Dedicated Data Checks workflow (/data-checks/): Frontend handles CSV upload UI, interactive column mapping, loading states, flagged-row display, sample-promotion UI, and CSV export interaction; the backend executes the six automated CSV Data Checks listed below, processes their rules, and returns the results.
+
+Six Automated CSV Data Checks (/data-checks/)
+1.	Duplicate payments: same vendor and invoice number, or same vendor and amount within 7 days.
+2.	Payments to vendors missing from the vendor list.
+3.	Same person entered and approved an invoice.
+4.	Paid before approved.
+5.	Split purchases: multiple orders to one vendor on the same day, individually below the approval limit but collectively exceeding it.
+6.	Leavers with active access.
+
+6.7 Issues and Actions
+●	Project-level issues list (/projects/<id>/issues/) and organization-wide issues view (/issues/).
+●	Issue publishing, linked control/test context, and remediation action assignment.
+●	Business users can access only the My Actions page (including direct URL access) to view and submit responses with evidence for their assigned actions.
+●	Auditor review comments and status updates.
+●	Per-record History tab on every issue and action.
+
+6.8 Reports and History
+●	Project report summaries and organization-level reporting views using configured project-type labels.
+●	Word report export (.docx): Backend generates the file containing cover page, summary, scope, Risk Control Matrix, results per control and testing round, issues with actions, and all sign-offs; frontend provides the export button, user interaction, and file download.
+●	Excel export (.xlsx): Backend generates the workbook including both issues and actions (and Risk Control Matrix Excel export in Planning); frontend provides the export buttons, user interaction, and file download.
+●	Organization-level change history, per-record History tabs, and AI Run Log screen.
+
+6.9 AI-Assisted Features and Screens
+AI capabilities assist auditors across drafting, evidence evaluation, action review, and issue similarity using configured project-type labels while keeping strict human control and plain-text safety:
+●	AI Not Set Up state: Clear notice when AI configuration/keys are absent, keeping all manual audit workflows fully usable.
+●	AI Unavailable state: Graceful error banner with an explicit retry action while keeping the rest of the screen interactive.
+●	Plain-text output rule: All AI-generated text is escaped and rendered strictly as plain text, never rendered as raw HTML.
+●	Attribution badge/label: Accepted AI-assisted content displays an "AI-drafted, accepted by [person's name]" label.
+●	Drafter’s tick-box list: Interactive checkbox list allowing the user to select/review drafted risks, controls, or test steps before accepting.
+●	Evidence Checker: Includes a progress bar for Check All, per-cell or batch "Accept all" actions, explicit "Can't tell" and "Unsupported" result classifications, and a clear warning whenever long evidence is truncated.
+●	Action Checker: Evaluates submitted remediation actions, with results visible strictly to Auditors only (no access for Admin, Project Manager, Viewer, or Business User).
+●	Similar Issues panel: Displays related historical issues alongside new or open issues.
+●	AI Run Log screen (/ai/runs/): Displays historical AI runs, target records, user attributions, and status outcomes. For Viewers, access is read-only, scoped to assigned projects, and displays only who ran what.
+
+AI Interaction Rule: AI-generated suggestions must never be saved automatically. Every AI interface provides explicit Accept, Edit, and Discard actions so a human user reviews and confirms content before persistence.
+
+7. Role-to-Page Mapping
+The table below defines page and feature access across all five roles. Business Users are strictly limited to the My Actions page only—any direct URL request by a Business User to another route must be blocked server-side, not merely hidden from navigation:
+Page / Feature	Admin	Project Manager	Auditor	Viewer	Business User
+Dashboard	Yes	Yes	Yes	Yes	No
+Global Search	Yes	Yes	Yes	Yes	No
+Projects	All projects	Assigned projects	Assigned projects	Assigned projects	No
+Project Planning & Matrix	Yes	Yes	Yes	Read only	No
+Control Testing	Yes	Yes	Yes	Read only	No
+Data Checks	Yes	Yes	Yes	Read only	No
+Organization-wide Issues	All issues	Assigned projects	Assigned projects	Read only	No
+Project Issues & Actions	Yes	Yes	Yes	Read only	No
+Action Checker Results	No	No	Yes	No	No
+Reports (Word / Excel)	Yes	Yes	Yes	Yes	No
+User Management & Invites	Yes	No	No	No	No
+Project Types	Yes	No	No	No	No
+Restore Deleted Records	Yes	No	No	No	No
+My Work	Yes	Yes	Yes	No	No
+My Actions	No	No	No	No	Yes (Only accessible page & URL)
+Organization History (/history/)	Yes	Yes (assigned projects)	Yes (assigned projects)	Read only (assigned projects)	No
+Per-record History Tab	Yes	Yes (assigned projects)	Yes (assigned projects)	Read only (assigned projects)	No
+AI Run Log (/ai/runs/)	Yes	Yes (assigned projects)	Yes (assigned projects)	Read only (assigned projects; who ran what only)	No
+
+Visibility vs. Server-Side Enforcement: Hiding buttons, tabs, or navigation links is strictly a UI convenience, never a security mechanism. All permission checks, role restrictions (including blocking Business Users from direct URL access to any route other than /my-actions/), and organization isolation must be enforced server-side. Cross-organization record access returns Not Found (404) rather than Forbidden (403).
+
+8. Django Project and Template Structure (Existing Repository)
+The architecture aligns with the existing root-level Django repository structure without introducing a new apps/ directory, config/ package, or restructuring existing Django apps:
+Existing openGRC root-level GitHub repository structure
+openGRC/
+├── accounts/              # Existing Django app
+├── controls/              # Existing Django app
+├── core/                  # Existing Django app
+├── notifications/         # Existing Django app
+├── opengrc/               # Existing Django project package
+├── static/
+│   └── vendor/
+│       └── bootstrap/
+│           └── bootstrap.min.css   # Existing static asset
+└── templates/
+    ├── base.html          # Existing base template
+    ├── accounts/          # Existing accounts templates
+    └── controls/          # Existing controls templates
+
+Existing Repository Components
+●	Top-level directories currently present: accounts/, controls/, core/, notifications/, opengrc/, static/, and templates/.
+●	Confirmed existing frontend assets: templates/base.html, existing accounts templates, existing controls templates, and static/vendor/bootstrap/bootstrap.min.css.
+●	Existing Django apps and packages will be preserved as-is; no restructuring into apps/ or config/ is proposed.
+
+Proposed Future Frontend Additions (Pending Repository Inspection)
+●	HTMX library asset and any minimal custom stylesheet/helper scripts required for progressive interactions (no JavaScript build step).
+●	Reusable Django template partials for shared navigation, header search, flash messages, History tabs, tables, evidence preview, and AI review panels (Section 9).
+●	Templates and HTMX fragments for upcoming audit workflow modules (dashboard, global search, My Work, My Actions, projects, project types, planning/matrix, testing, CSV Data Checks, issues, reports, history, and AI screens) placed cleanly within the existing repository layout.
+●	pytest tests covering required role permissions, organization isolation, and recommended per-view / cross-role smoke checks (Section 13).
+
+Coordination Note: Detailed file-level placement and template/view integration points for all proposed future frontend additions will be confirmed after repository inspection and coordination with Ravi before modifying shared files.
+
+9. Reusable Template Partials and UI Components
+Reusable Django template partials (`{% include %}`) and HTMX fragments keep screens consistent across every module:
+Template Partial / Component	Purpose
+sidebar.html	Role-aware main navigation
+header_search.html	Top bar with global search box and user profile menu
+breadcrumbs.html	Hierarchical navigation context
+data_table.html	Reusable Bootstrap 5 table with HTMX sorting/filtering
+status_transition_modal.html	One-step forward status transition, mandatory written reason on backward transitions or manager reopening, and closure validation messaging
+reason_prompt_modal.html	Reason capture for post-publish sample size or due date changes
+excel_import_errors.html	Per-row validation error table for all-or-nothing Excel import
+evidence_preview.html	Inline evidence viewer
+history_tab.html	Reusable History tab embedded on every record
+similar_issues_panel.html	Similar past issues panel
+ai_drafter_panel.html	Plain-text AI output, tick-box list, Accept/Edit/Discard, and attribution label
+ai_evidence_checker.html	Check All progress bar, cell/batch Accept, Can't tell/Unsupported states, truncation warning
+ai_state_banner.html	AI Not Set Up and AI Unavailable (with retry) banners
+empty_loading_error.html	Standardized empty, HTMX indicator, and error partial states
+
+10. Django Views, Forms, Models and HTMX Integration
+openGRC operates end-to-end on Django 5.2 rather than a separate REST API layer or browser-side API client. The backend developer owns Django Models, database schema, migrations, PostgreSQL with pgvector persistence, django-q2 background tasks, and core business logic; the frontend developer owns Django Templates, HTMX interactions, Bootstrap 5 UI, form presentation, validation feedback, and rendering partial templates:
+1.	Browsers request full HTML pages or HTMX HTML partials directly from Django URL patterns and views.
+2.	Server-side Django access checks (owned by Ravi under KAN-63 via view decorators, mixins, and scoped querysets) enforce authentication, role restrictions, Business User isolation to /my-actions/ only (including direct URL access), and organization scoping before querying or rendering any data.
+3.	Role-aware template visibility (owned by Harshal — hiding links, tabs, or buttons) serves strictly as a presentation convenience and must never be relied upon for security.
+4.	Frontend handles form presentation, Excel/CSV upload UI, and validation feedback, while backend models and services handle schema persistence and business validation.
+5.	Views return full Django templates on standard navigation or focused partial templates for HTMX swaps (such as table filtering, status transitions, sample grid edits, and AI review panels).
+6.	Every cross-organization lookup returns HTTP 404 Not Found rather than 403 Forbidden so record existence across organizations is never disclosed.
+7.	Validation and operational errors are rendered via Bootstrap alert partials without exposing internal stack traces.
+
+10.1 Core Django Views and HTMX Interaction Coverage
+All functional capabilities are to be implemented through server-rendered Django views, forms, backend-owned models, templates, and HTMX partials rather than REST API endpoints:
+Domain Area	Django Views, Forms & HTMX Partials
+Authentication & Sessions	Django login, logout (/logout/), and invite acceptance views/forms backed by server-side session cookies, 5-failed-attempts-in-15-minutes / 15-minute lockout tracking, and HTMX HX-Redirect handling.
+User Management & Invites	Admin Django views and forms for user listing, profile display, role updates, user activation/deactivation, soft-deleted record restoration, on-screen invitation link generation, and local test inbox email triggers.
+Projects, Planning & Controls	Django views, forms, and HTMX partials for project creation, one-step-at-a-time forward transitions, backward transitions with written reason, closure checks (no unreviewed tests or draft issues), closed-project read-only enforcement, manager reopening with written reason, objectives/risks/controls management, Risk Control Matrix UI and backend-generated Excel export download, consistent project-type labels, and all-or-nothing Excel import.
+Evidence & Control Testing	Django views and multipart upload forms for bulk key-control test creation, frequency-based default sample sizes, samples grid HTMX updates, written justification for Effective conclusions with exceptions, review note gating on reviewer sign-off, clearing both sign-offs on post-sign-off edits, content-based evidence validation (PDF, TXT, EML, CSV, XLSX, PNG, JPG up to 10 MB; text extraction only from PDF, TXT, EML, CSV—no OCR or image reading), inline evidence preview, and file download responses.
+Data Checks, Issues & Reports	Django views, templates, and forms for My Work (assigned tests, pending reviews, open review notes), CSV Data Checks (frontend CSV upload UI, column mapping, loading states, flagged-row display, sample-promotion UI, and CSV export interaction; backend execution of the six CSV Data Checks rules and result calculation), organization-wide and project issues, Business User My Actions, export buttons and file downloads for backend-generated Word (.docx) full reports and Excel (.xlsx) issues/actions workbooks, and per-record History tabs.
+Health & Readiness	Standard Django health and readiness views for deployment checks. No outside services or real data are used (local test inbox and synthetic demo data only).
+
+11. Authentication and Session Management
+Authentication uses server-managed Django sessions (HttpOnly session cookies, with no OAuth or JWT) and on-screen invitation workflows:
+●	Standard sign-in via server-validated Django session cookies (no OAuth or JWT).
+●	Account lockout enforced after 5 failed sign-in attempts within 15 minutes, followed by a 15-minute account lockout.
+●	Admin user creation and invitation workflow that generates and displays the invitation link directly on screen.
+●	Email notifications for invitations and reminders are delivered only to a local test inbox—no production email delivery is configured.
+●	Session expiry redirects cleanly to /login/ (including HTMX HX-Redirect support for partial requests).
+●	Role-aware sidebar and UI actions rendered server-side, backed by server-side view/URL enforcement (including blocking direct URL access for Business Users outside /my-actions/).
+
+12. UI/UX, Target Viewport and State Handling
+The interface uses Bootstrap 5 for a clean, readable audit workspace tailored primarily for desktop use:
+●	Desktop is the primary demo and operational target; mobile responsiveness is low priority.
+●	Clean tabular alignment for Risk Control Matrix, samples grids, Data Checks, and row-level import errors.
+●	Consistent inline validation errors, HTMX loading indicators, empty states, and retryable AI unavailable banners.
+●	Every AI output is rendered strictly as plain text (HTML-escaped), never as raw HTML.
+
+UI State	Expected Behavior
+Loading	Display HTMX progress indicator or Check All progress bar
+Success	Update target partial and display Bootstrap confirmation alert
+Validation Error	Highlight invalid fields or per-row Excel import errors without saving partial data
+Not Found (404)	Display clean Not Found page for missing records or another organization’s records
+AI Not Set Up	Show setup notice while keeping all non-AI audit workflows operational
+AI Unavailable	Show retry message while keeping the rest of the screen usable
+
+Visual Design Alignment: Detailed visual styling, colors, and layout refinements will follow team UI/UX feedback.
+
+13. Testing Strategy (pytest)
+Frontend verification is written in Python using pytest and Django’s test client, executed against seeded synthetic demo data:
+Required Verification
+●	Role-based access and permission rules: Verify allowed and restricted actions across all five roles (Admin, Project Manager, Auditor, Viewer, Business User), including server-side enforcement blocking Business Users from direct URL access outside /my-actions/ and restricting Action Checker results strictly to Auditors.
+●	Organization-level data isolation: Verify that users can view and modify records only within their own organization.
+●	Cross-organization 404 Not Found behavior: Verify that any attempt to access a record belonging to another organization returns HTTP 404 Not Found rather than 403 Forbidden.
+
+Recommended Testing Practices
+●	Per-view pytest coverage (recommended practice, not a compulsory requirement): Aim for comprehensive per-view tests (such as five tests per Django view where practical) covering valid GET/POST behavior, validation and error handling (including backward-status/reopen/post-publish/Effective-with-exceptions reasons, closure restrictions, sign-off clearing, and all-or-nothing Excel import), unauthenticated redirects, wrong-organization 404 Not Found isolation, and role-based access.
+●	Cross-role smoke test suite (recommended practice, not a compulsory requirement): Maintain a cross-role smoke test suite that opens application pages and tests direct URL access across all five roles to confirm both permitted views and server-side denial of restricted routes.
+●	Authentication and core workflow recommendations: Verify 5-in-15-minutes login lockout (15-minute lock), on-screen invitation links, local test inbox email triggers, content-based 10 MB evidence validation (PDF/TXT/EML/CSV text extraction only, no OCR), the six CSV Data Checks, AI plain-text escaping, Risk Control Matrix Excel export, Word report export, and Excel issues/actions export.
+
+14. Delivery Phases and Proposed Milestones
+There are no fixed weekly gates. The phases below define proposed frontend development milestones and implementation order, not fixed weekly deadlines:
+Proposed Milestone	Scope and Deliverables
+Phase 1 — Foundation	Sign-in (5 failed attempts in 15 minutes / 15-minute lockout), Admin (user management with on-screen invite links and local test inbox emails), and Project Types (configurable labels and terminology, impact and likelihood rating scales, testing rounds, custom fields, and issue severity labels applied across screens, exports, and AI prompts, plus preview).
+Phase 2 — Core Audit Workflow	Complete audit workflow without AI: Organization & project dashboard widgets (open issues by severity and project, overdue actions, testing progress per project), Global Search, My Work (assigned tests, pending reviews, open review notes), My Actions (only accessible page and URL for Business User), Admin restore deleted records, Projects (1-step forward, backward with written reason, closure restrictions, closed read-only mode, manager reopening with written reason), Planning & Risk Control Matrix (plus Excel export), all-or-nothing Excel import, Control Testing (bulk tests for key controls, frequency default sample size, samples grid, review note sign-off gating, sign-off clearing on edit, Effective-with-exceptions justification, content-checked 10 MB evidence upload with PDF/TXT/EML/CSV text extraction and no OCR), the six CSV Data Checks, Org & Project Issues, History tabs on every record, and Word (.docx full report) / Excel (.xlsx issues & actions) exports.
+Phase 3 — AI Screens & Features	All AI screens and states: AI Not Set Up, AI Unavailable with retry, plain-text AI outputs using project-type labels, Accept/Edit/Discard, "AI-drafted, accepted by [name]" attribution, Drafter’s tick-box list, Evidence Checker (Check All progress bar, cell/batch Accept, Can't tell/Unsupported, truncation warning), Auditor-only Action Checker, Similar Issues panel, and AI Run Log screen.
+
+15. Responsibilities and Boundaries
+The overall Django 5.2 application uses Django Models owned and maintained by the backend developer (database schema, migrations, PostgreSQL with pgvector persistence, django-q2 background tasks, and core business logic), while the frontend developer owns Django Templates, HTMX interactions, Bootstrap 5 UI, form presentation, validation feedback, and rendering partial templates. Harshal owns role-aware navigation and UI visibility strictly as a presentation convenience and never as a security boundary. Ravi owns server-side authorization checks under KAN-63; server-side access checks, organization isolation, and HTTP 404 behavior remain backend responsibilities.
+Frontend Developer Responsibilities	Backend Developer Responsibilities
+Django Templates, HTMX interactions, Bootstrap 5 UI, and rendering partial templates	Django Models, database schema, migrations, PostgreSQL with pgvector persistence, django-q2 background tasks, and core business logic
+Harshal: Role-aware navigation and UI visibility (presentation convenience only, never a security boundary)	Ravi (KAN-63): Server-side Django authorization checks (view guards/mixins, Business User /my-actions/ URL blocking, Auditor-only Action Checker, Viewer read-only assigned-project AI Run Log showing who ran what, organization isolation, and HTTP 404 on cross-org)
+Form presentation, inline validation feedback, and Excel import upload UI	Core business invariants, workflow closure/sign-off rules, and persistence
+CSV Data Checks UI: CSV upload UI, column mapping, loading states, flagged-row display, sample-promotion UI, and CSV export interaction	Execution of all six CSV Data Checks, rule processing, and returning check results
+Word/Excel export buttons, user interaction, file downloads, 404/error views, and evidence preview	Generating Word (.docx) and Excel (.xlsx) export files, file storage, content-based 10 MB validation, PDF/TXT/EML/CSV text extraction (no OCR), local test inbox mailers, and background scanning
+Plain-text AI review panels and run log UI	AI service execution, truncation, and persistence
+pytest verification of required role permissions and organization isolation; per-view coverage and cross-role URL smoke tests are recommended practices.	Domain unit/integration tests and security hardening
+
+Agreed Working Arrangement and Implementation Coordination
+●	Harshal will develop the frontend Django HTMX templates and UI.
+●	Ravi will develop the corresponding backend services and Django view-layer integration based on the agreed templates and requirements.
+●	Both developers will coordinate the file structure and integration points before making changes to shared files, to avoid merge conflicts.
+●	Existing backend input/output and action code will be reviewed and integrated rather than unnecessarily rewritten.
+
+Backend Reference Information Scope Note: Ravi’s shared Section 11.3 endpoint list is treated strictly as backend reference information, not as a confirmed REST API contract for the Django Templates + HTMX frontend. No REST API integration is introduced into the frontend architecture. The signed third-party Integrations section is explicitly out of scope per Ravi’s instruction (API Clients are not marked out of scope).
+
+16. Unresolved Items Requiring Team Confirmation
+The following remaining items require confirmation with the team before or during implementation:
+1.	Finalize replacement route names with Ravi (per KAN-66) for routes currently using Django’s built-in /admin/ namespace: /admin/users/, /admin/project-types/, /admin/project-types/new/, /admin/project-types/<int:id>/, and /admin/restore/. Proposed alternatives such as /manage/users/ and /manage/project-types/ are pending confirmation only; final URL decisions will be updated after Ravi confirms the routing structure.
+2.	Verify existing Project Types implementation (currently reported as loaded through environment variables) and confirm remaining work for the required create/edit/archive management workflow.
+3.	Confirm exact file-level placement and integration points within the existing root-level repository layout after repository inspection and coordination with Ravi.
+4.	Confirm exact Excel import template columns and validation error payload structure.
+5.	Confirm AI service contracts with Rehan for plain-text drafting, Evidence Checker truncation metadata, Action Checker, Similar Issues, and AI Run Log (ensuring Viewer read-only responses expose only who ran what for assigned projects).
+6.	Confirm local test inbox configuration, deployment setup, and environment variables with Sodiq.
+7.	Confirm final visual layout refinements with Keith Sir and the UI/UX review team.
+
+17. Conclusion
+openGRC Frontend Architecture v2.4.2 defines the target end-to-end Django 5.2 architecture using Django URLs, Views, Templates, Forms, backend-owned Models, PostgreSQL with pgvector, django-q2 background tasks, HTMX partials, and Bootstrap 5 with zero JavaScript build tooling, aligned with the existing root-level repository layout. It preserves all approved audit workflows, configurable project-type rating scales and labels (with existing implementation pending verification), strict Business User URL isolation, cross-organization 404 handling, Viewer read-only AI Run Log access (who ran what on assigned projects), local test inbox email handling, synthetic demo data with no external signed third-party integrations, flexible proposed milestones, clear Ravi (KAN-63) / Harshal responsibility boundaries, and AI/pytest requirements—leaving genuinely unresolved items and pending /admin/ route decisions flagged for team confirmation.

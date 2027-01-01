@@ -1,0 +1,6 @@
+{
+  "name": "OpenGRC – Frontend UI/UX Documentation",
+  "description": "Stakeholder-facing OpenGRC Frontend UI/UX Documentation covering the React review prototype, coverage vs. production scope, Django 5.2 + HTMX transition, pending decisions, and UI review points.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
