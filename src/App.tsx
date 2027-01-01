@@ -596,7 +596,11 @@ export default function App() {
                   assigned projects (labeled <em>Assigned Projects</em>). Can create/edit control
                   tests, review evidence and issues, and export CSVs, but cannot manage projects,
                   create risks/controls, upload evidence, or open Administration. (
-                  <em>Whether Auditors should edit Risk–Control Matrix links is currently pending review.</em>)
+                  <em>
+                    Auditors can link/unlink mappings in the current prototype for preview purposes.
+                    Final production permissions remain subject to stakeholder confirmation.
+                  </em>
+                  )
                 </li>
                 <li>
                   <strong className="font-semibold text-[#141F1A]">Viewer:</strong> Read-only
@@ -639,9 +643,12 @@ export default function App() {
               </DocTable>
               <p className="mt-2 text-[12.5px] leading-[1.6] text-[#66756D]">
                 * Items marked with an asterisk are open for stakeholder confirmation (see Section
-                11, Pending UI Review Points). In the production target, Business Users are blocked
-                server-side on direct URL access outside <InlineCode>/my-actions/</InlineCode>, and
-                Action Checker results (future AI scope) are restricted strictly to Auditors.
+                11, Pending UI Review Points). Auditors can link/unlink mappings in the current
+                prototype for preview purposes; final production permissions remain subject to
+                stakeholder and backend authorization confirmation. In the production target,
+                Business Users are blocked server-side on direct URL access outside{' '}
+                <InlineCode>/my-actions/</InlineCode>, and Action Checker results (future AI scope)
+                are restricted strictly to Auditors.
               </p>
             </div>
 

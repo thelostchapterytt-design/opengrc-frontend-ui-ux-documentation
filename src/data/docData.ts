@@ -151,7 +151,7 @@ export const ROLE_MATRIX = [
   { capability: 'Projects', admin: 'All (5)', pm: 'Assigned (4)', auditor: 'Assigned (3)', viewer: 'Assigned (3, RO)', business: 'No' },
   { capability: 'Risk Register & Assessment', admin: 'Full', pm: 'Full', auditor: 'Read-only', viewer: 'Read-only', business: 'No' },
   { capability: 'Controls', admin: 'Full', pm: 'Full', auditor: 'Read-only', viewer: 'Read-only', business: 'No' },
-  { capability: 'Risk Control Matrix', admin: 'Full + Import', pm: 'Full + Import', auditor: 'Link / Unlink*', viewer: 'Read-only', business: 'No' },
+  { capability: 'Risk Control Matrix', admin: 'Full + Import', pm: 'Full + Import', auditor: 'Link / Unlink (preview)*', viewer: 'Read-only', business: 'No' },
   { capability: 'Control Testing', admin: 'Full', pm: 'Full', auditor: 'Create / Edit', viewer: 'Read-only', business: 'No' },
   { capability: 'Evidence', admin: 'Full', pm: 'Full', auditor: 'Review only', viewer: 'Hidden*', business: 'Hidden' },
   { capability: 'Data Checks', admin: 'Yes', pm: 'Yes', auditor: 'Yes', viewer: 'Yes', business: 'No' },
@@ -422,7 +422,7 @@ export const UI_REVIEW_POINTS: { topic: string; question: string; state: string;
   },
   {
     topic: 'Auditor Matrix Editing',
-    question: 'Confirm whether Auditors should be allowed to link/unlink items in the Risk Control Matrix or have read-only access.',
+    question: 'Auditors can link/unlink mappings in the current prototype for preview purposes. Final production permissions remain subject to stakeholder confirmation (edit mappings vs. read-only access).',
     state: 'Needs Decision',
     variant: 'amber',
   },
